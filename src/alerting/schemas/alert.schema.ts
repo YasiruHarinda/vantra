@@ -16,6 +16,14 @@ export class Alert {
 
   @Prop({ type: Date, default: null })
   resolvedAt: Date | null;
+
+  // Only set on low-battery alerts: 'warning' | 'critical'.
+  @Prop({ required: false })
+  severity?: string;
+
+  // Only set on low-battery alerts: the battery % that triggered it.
+  @Prop({ required: false })
+  batteryLevel?: number;
 }
 
 export const AlertSchema = SchemaFactory.createForClass(Alert);
