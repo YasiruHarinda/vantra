@@ -1,15 +1,19 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { TelemetryEvent, TelemetryEventDocument } from './schemas/telemetry-event.schema';
 import { IngestTelemetryDto } from './dto/ingest-telemetry.dto';
 import { IngestSensorTelemetryDto } from './dto/ingest-sensor-telemetry.dto';
 import { isNotFuture, isPlausibleCoordinate } from './ingestion.validators';
+import { BatteryAlertService } from '../alerting/battery-alert.service';
 
 @Injectable()
 export class IngestionService {
+  private readonly logger = new Logger(IngestionService.name);
+
   constructor(
     @InjectModel(TelemetryEvent.name) private telemetryModel: Model<TelemetryEventDocument>,
+    private readonly batteryAlerts: BatteryAlertService,
   ) {}
 
   async ingest(dto: IngestTelemetryDto) {
@@ -62,12 +66,29 @@ export class IngestionService {
       );
     }
 
-    return this.telemetryModel.create({
+    const event = await this.telemetryModel.create({
       vehicleId: dto.vehicleId,
       recordedAt: new Date(dto.recordedAt),
       location: { lat: dto.lat, lng: dto.lng },
       ...(present(dto.batteryLevel) && { batteryLevel: dto.batteryLevel }),
       ...(hasDiagnostics && { engineDiagnostics }),
     });
+
+    if (present(dto.batteryLevel)) {
+      // The reading is already stored; an alerting failure must not turn a
+      // successful ingest into an error (the device would retry and duplicate it).
+      try {
+        await this.batteryAlerts.checkReading({
+          _id: event._id,
+          vehicleId: event.vehicleId,
+          recordedAt: event.recordedAt,
+          batteryLevel: dto.batteryLevel,
+        });
+      } catch (err) {
+        this.logger.error(`Low-battery check failed for ${dto.vehicleId}: ${(err as Error).message}`);
+      }
+    }
+
+    return event;
   }
 }

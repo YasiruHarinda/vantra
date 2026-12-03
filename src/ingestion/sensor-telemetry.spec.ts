@@ -83,11 +83,33 @@ describe('POST /ingestion/sensor-telemetry validation', () => {
 
 describe('IngestionService.ingestSensor', () => {
   let telemetryModel: { create: jest.Mock };
+  let batteryAlerts: { checkReading: jest.Mock };
   let service: IngestionService;
 
   beforeEach(() => {
     telemetryModel = { create: jest.fn(async (doc) => ({ _id: 'e1', ...doc })) };
-    service = new IngestionService(telemetryModel as any);
+    batteryAlerts = { checkReading: jest.fn().mockResolvedValue({ action: 'none' }) };
+    service = new IngestionService(telemetryModel as any, batteryAlerts as any);
+  });
+
+  it('runs the low-battery check on the stored reading', async () => {
+    const dto = await validate({ ...base(), batteryLevel: 12 });
+    await service.ingestSensor(dto);
+    expect(batteryAlerts.checkReading).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: 'e1', vehicleId: 'VH-00001', batteryLevel: 12 }),
+    );
+  });
+
+  it('skips the low-battery check when the reading has no battery level', async () => {
+    const dto = await validate({ ...base(), engineDiagnostics: { rpm: 900 } });
+    await service.ingestSensor(dto);
+    expect(batteryAlerts.checkReading).not.toHaveBeenCalled();
+  });
+
+  it('still returns the stored reading if the low-battery check fails', async () => {
+    batteryAlerts.checkReading.mockRejectedValue(new Error('alerts db down'));
+    const dto = await validate({ ...base(), batteryLevel: 10 });
+    await expect(service.ingestSensor(dto)).resolves.toMatchObject({ _id: 'e1', batteryLevel: 10 });
   });
 
   it('stores battery and diagnostics on the telemetry event', async () => {

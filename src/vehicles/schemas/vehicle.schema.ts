@@ -13,6 +13,12 @@ export class Vehicle {
 
   @Prop({ default: 'active' })
   status: string;
+
+  // Vehicles on contracts where a late reaction carries penalties (e.g.
+  // cold-chain pharma). They bypass the once-a-day cap on low-battery alerts.
+  // There's no account/contract model yet, so ops set this per vehicle.
+  @Prop({ default: false })
+  priority: boolean;
 }
 
 export const VehicleSchema = SchemaFactory.createForClass(Vehicle);
